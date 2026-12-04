@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly Epson ET-2900 ink keep-alive print
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Template: configure.py --systemd rewrites this path to wherever you cloned the repo.
+ExecStart=/usr/bin/python3 -I /path/to/print_scheduler.py

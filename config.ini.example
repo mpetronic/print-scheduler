@@ -1,0 +1,25 @@
+# Copy to config.ini (configure.py --aws does this and fills in [notify]).
+[printer]
+queue = EPSON_ET_2900_Series
+ip = 192.168.1.50   # your printer's address (see README)
+snmp_community = public
+
+[print]
+# -o options passed to lp (space separated). 3 = draft quality.
+options = media=na_letter_8.5x11in print-quality=3 print-color-mode=color
+verify_timeout_s = 180
+low_ink_percent = 15
+
+[pattern]
+# Tune these to use the least ink that still shows every nozzle cleanly.
+bar_width_pt = 110
+line_thickness_pt = 0.8
+line_pitch_pt = 2.4
+color_height_pt = 30
+black_height_pt = 74
+
+[notify]
+# Alerts go out through an AWS SNS topic (which emails the subscriber).
+aws_profile = print-scheduler
+region = us-east-1
+topic_arn = arn:aws:sns:us-east-1:ACCOUNT_ID:printer-keepalive

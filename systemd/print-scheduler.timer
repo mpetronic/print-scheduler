@@ -1,0 +1,9 @@
+[Unit]
+Description=Run ink keep-alive print every Saturday 10:00
+
+[Timer]
+OnCalendar=Sat *-*-* 10:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

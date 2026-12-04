@@ -1,0 +1,18 @@
+# Local, machine-specific settings (printer IP, AWS account ARN)
+config.ini
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Never commit credentials
+.aws/
+*.pem
+*.key
