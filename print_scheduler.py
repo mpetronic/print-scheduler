@@ -38,7 +38,7 @@ def load_config(path):
 
 # --------------------------------------------------------------------------- printer
 def run(cmd, timeout=30):
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     if r.returncode != 0:
         raise PrintError(f"{cmd[0]} failed ({r.returncode}): {(r.stderr or r.stdout).strip()}")
     return r.stdout
@@ -61,7 +61,8 @@ def read_ink(cfg):
         names = re.search(r"marker-names .*= (.*)", out).group(1).split(",")
         levels = re.search(r"marker-levels .*= (.*)", out).group(1).split(",")
         return {n.strip(): int(v) for n, v in zip(names, levels)}
-    except Exception as e:  # ink info is a nicety, never a reason to fail
+    except (PrintError, subprocess.TimeoutExpired, AttributeError, ValueError, OSError) as e:
+        # ink info is a nicety, never a reason to fail
         log.warning("could not read ink levels: %s", e)
         return {}
 
@@ -90,7 +91,7 @@ def build_pdf(cfg, stamp, counter=None, ink=None):
     ops = []
     for i, line in enumerate(lines):
         safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        ops.append("BT /F1 7 Tf 0 0 0 1 k 54 %d Td (%s) Tj ET" % (772 - 9 * i, safe))
+        ops.append(f"BT /F1 7 Tf 0 0 0 1 k 54 {772 - 9 * i} Td ({safe}) Tj ET")
     y = y_top
     x = x0
     for ch in "CMYK":
@@ -110,8 +111,8 @@ def build_pdf(cfg, stamp, counter=None, ink=None):
     objs = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+         b"/Resources << /Font << /F1 5 0 R >> >> >>"),
         b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
@@ -148,7 +149,7 @@ def send_email(cfg, subject, body):
 
 
 # --------------------------------------------------------------------------- main flow
-def execute(cfg, args, state):
+def execute(cfg, args):
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path = STATE_DIR / "keepalive.pdf"
@@ -189,8 +190,8 @@ def execute(cfg, args, state):
         raise PrintError(f"job {job} submitted but page counter did not increase "
                          f"({before} -> {after}) within {timeout}s. Check the printer "
                          f"(paper, ink, error lights) and the CUPS queue.")
-    return dict(job=job, before=before, after=after, ink_before=ink_before,
-                ink_after=ink_after, stamp=stamp)
+    return {"job": job, "before": before, "after": after, "ink_before": ink_before,
+            "ink_after": ink_after, "stamp": stamp}
 
 
 def fmt_ink(d):
@@ -209,19 +210,22 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.FileHandler(STATE_DIR / "run.log"),
                                   logging.StreamHandler()])
-    lock = open(STATE_DIR / "lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        log.error("another run is in progress")
-        return 1
+    with open(STATE_DIR / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            log.error("another run is in progress")
+            return 1
+        return run_job(args)
 
+
+def run_job(args):
     cfg = load_config(args.config)
     state_file = STATE_DIR / "state.json"
     state = json.loads(state_file.read_text()) if state_file.exists() else {"history": []}
     tag = "[TEST] " if args.test else ""
     try:
-        res = execute(cfg, args, state)
+        res = execute(cfg, args)
         if res is None:
             return 0
         low = int(cfg["print"].get("low_ink_percent", 15))
@@ -238,13 +242,13 @@ def main():
         log.info("success: %d -> %d", res["before"], res["after"])
         send_email(cfg, subject, body)
         return 0
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top level: any failure must raise an alert
         log.error("FAILED: %s", e)
         if args.dry_run or args.pdf_only:
             return 2
         try:
             send_email(cfg, f"{tag}Printer keep-alive FAILED", f"{e}\n\nSee {STATE_DIR / 'run.log'}")
-        except Exception as mail_err:
+        except Exception as mail_err:  # noqa: BLE001 - alerting must never mask the real error
             log.error("could not send failure email: %s", mail_err)
         return 2
 

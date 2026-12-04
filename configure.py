@@ -10,11 +10,11 @@ Both can be given together; each is safe to re-run. Standard library plus the
 """
 import argparse
 import configparser
-import shlex
-import shutil
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -50,7 +50,7 @@ def yesno(prompt, default=True):
 def run_cmd(cmd, **kw):
     """Run a command, first printing the exact command line (no secrets are ever in argv)."""
     print(f"    $ {shlex.join(cmd)}")
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, **kw)
 
 
 def aws(admin_profile, region, *args, check=True):
